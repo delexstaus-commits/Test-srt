@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Natural Spoken SRT Translator</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f0f2f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .card { background: white; width: 95%; max-width: 450px; padding: 30px; border-radius: 20px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); text-align: center; }
+        h2 { color: #1a73e8; margin-bottom: 10px; }
+        .input-box { border: 2px dashed #1a73e8; padding: 25px; border-radius: 15px; margin: 20px 0; background: #f8fbff; cursor: pointer; }
+        button { width: 100%; padding: 15px; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.3s; margin-top: 10px; }
+        #startBtn { background-color: #1a73e8; color: white; }
+        #startBtn:hover { background-color: #1557b0; }
+        #dlBtn { background-color: #34a853; color: white; display: none; }
+        .prog-container { width: 100%; background: #e8eaed; height: 12px; border-radius: 6px; margin: 20px 0; display: none; overflow: hidden; }
+        #bar { width: 0%; height: 100%; background: #1a73e8; transition: 0.3s; }
+        #status { font-size: 14px; color: #5f6368; font-weight: 500; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>කටවහර SRT Translator</h2>
+    <p>පොතේ භාෂාව නැති ස්වාභාවික සිංහල</p>
+
+    <div class="input-box">
+        <input type="file" id="srtFile" accept=".srt">
+    </div>
+
+    <div class="prog-container" id="progBox">
+        <div id="bar"></div>
+    </div>
+
+    <button id="startBtn">පරිවර්තනය අරඹන්න</button>
+    <button id="dlBtn">සිංහල SRT එක බාගන්න</button>
+
+    <p id="status">තත්ත්වය: සූදානම්</p>
+</div>
+
+<script>
+    const startBtn = document.getElementById('startBtn');
+    const dlBtn = document.getElementById('dlBtn');
+    const bar = document.getElementById('bar');
+    const status = document.getElementById('status');
+    let finalSrt = "";
+
+    // මේක තමයි ප්‍රධානම තැන - පොතේ වචන කටවහරට හරවන තැන
+    function convertToNaturalSpoken(text) {
+        if(!text) return text;
+
+        let s = text;
+
+        // 1. සර්වනාම (Pronouns)
+        s = s.replace(/ඔබ/g, "ඔයා").replace(/මම/g, "මං").replace(/අපි/g, "අපි").replace(/ඔවුන්/g, "එයාලා").replace(/ඇය/g, "එයා").replace(/ඔහු/g, "එයා");
+        
+        // 2. වාක්‍ය අවසානය (Verbs/Suffixes) - මේකෙන් තමයි කටවහර ගතිය එන්නේ
+        s = s.replace(/වේ$/g, "වෙනවා").replace(/යයි$/g, "යනවා").replace(/පැමිණියේය$/g, "ආවා").replace(/කළේය$/g, "කළා").replace(/තිබේ$/g, "තියෙනවා").replace(/සිටී$/g, "ඉන්නවා");
+        s = s.replace(/යන්න$/g, "යමු").replace(/කරන්න$/g, "කරන්න").replace(/දෙන්න$/g, "දෙන්න");
+        
+        // 3. නිපාත සහ වෙනත් (Common words)
+        s = s.replace(/සමග/g, "එක්ක").replace(/සඳහා/g, "වෙනුවෙන්").replace(/නැත$/g, "නෑ").replace(/එපා$/g, "එපා");
+        s = s.replace(/පැමිණියා/g, "ආවා").replace(/පැමිණෙනවා/g, "එනවා").replace(/කොහිද/g, "කොහේද").replace(/කුමක්ද/g, "මොකක්ද");
+        s = s.replace(/ප්‍රකාශ/g, "කිය").replace(/විසින්/g, "ගෙන්").replace(/මොහොතේ/g, "වෙලාවේ");
+
+        // 4. අනවශ්‍ය "ය" අකුරු අයින් කිරීම (පොතේ භාෂාවේ එන)
+        s = s.replace(/ගියේය/g, "ගියා").replace(/කළේය/g, "කළා");
+
+        return s;
+    }
+
+    async function translateBatch(batch) {
+        if (batch.length === 0) return [];
+        try {
+            const combinedText = batch.join(' [x] ');
+            const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=si&dt=t&q=${encodeURIComponent(combinedText)}`);
+            const data = await res.json();
+            
+            let fullTrans = data[0].map(x => x[0]).join('');
+            
+            // [x] එකෙන් වෙන් කරලා එක එක පේළිය කටවහරට හරවනවා
+            return fullTrans.split(/\[x\]|\(x\)/i).map(line => convertToNaturalSpoken(line.trim()));
+        } catch (e) {
+            return batch; 
+        }
+    }
+
+    startBtn.onclick = async () => {
+        const file = document.getElementById('srtFile').files[0];
+        if (!file) return alert("කරුණාකර SRT file එකක් තෝරන්න!");
+
+        const text = await file.text();
+        const lines = text.split(/\r?\n/);
+        let result = [];
+        let batch = [];
+        let batchIndices = [];
+
+        startBtn.disabled = true;
+        document.getElementById('progBox').style.display = 'block';
+
+        for (let i = 0; i < lines.length; i++) {
+            let line = lines[i].trim();
+
+            if (line === "" || /^\d+$/.test(line) || line.includes("-->")) {
+                result[i] = line;
+            } else {
+                batch.push(line);
+                batchIndices.push(i);
+            }
+
+            if (batch.length === 15 || (i === lines.length - 1 && batch.length > 0)) {
+                status.innerText = `වේගයෙන් පරිවර්තනය වෙමින්: ${Math.round((i/lines.length)*100)}%`;
+                const translatedBatch = await translateBatch(batch);
+                
+                translatedBatch.forEach((tLine, idx) => {
+                    if (batchIndices[idx] !== undefined) {
+                        result[batchIndices[idx]] = tLine;
+                    }
+                });
+
+                batch = [];
+                batchIndices = [];
+                bar.style.width = (i / lines.length * 100) + "%";
+            }
+        }
+
+        finalSrt = result.join('\r\n');
+        status.innerText = "පරිවර්තනය සාර්ථකයි!";
+        dlBtn.style.display = 'block';
+        startBtn.disabled = false;
+        startBtn.innerText = "නැවත පරිවර්තනය කරන්න";
+    };
+
+    dlBtn.onclick = () => {
+        const blob = new Blob([finalSrt], { type: 'text/srt' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = "Natural_Sinhala_Sub.srt";
+        a.click();
+    };
+</script>
+
+</body>
+</html>
